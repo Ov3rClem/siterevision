@@ -15,10 +15,11 @@ const duree = m => m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? '
 /* ---------- Sauvegarde ----------
    c: chapitres appris {d: jour, n: rappels faits, l: dernier rappel}   s: meilleur score par chapitre
    k: cartes [niveau, prochain jour]   e: erreurs   x: exercices faits   w: brouillons
-   p: pages d'examen faites   off: jours libres   f: tâches cochées {id: jour}   h: jours travaillés   auj: séance du jour */
+   p: pages d'examen faites   off: jours libres   f: tâches cochées {id: jour}   h: jours travaillés   auj: séance du jour
+   ecl: matières choisies pour la révision éclair */
 const CLE = 'revisions-ndrc';
 const auj = () => Plan.num();
-const vide = () => ({ v: 1, t: 0, c: {}, s: {}, k: {}, e: {}, x: {}, w: {}, p: {}, off: {}, f: {}, h: {}, auj: null, cfg: Plan.reglages() });
+const vide = () => ({ v: 1, t: 0, c: {}, s: {}, k: {}, e: {}, x: {}, w: {}, p: {}, off: {}, f: {}, h: {}, auj: null, ecl: null, cfg: Plan.reglages() });
 const adopte = o => { const v = vide(); if (o && typeof o === 'object') for (const k in v) if (o[k] != null && typeof o[k] === typeof (v[k] ?? {})) v[k] = o[k];
   const c = v.cfg, d = Plan.reglages(); v.cfg = { min: Math.min(240, Math.max(15, +c.min || d.min)), jours: Array.isArray(c.jours) ? c.jours.map(Number) : d.jours, dates: Object.fromEntries(Object.entries(d.dates).map(([k, x]) => [k, /^\d{4}-\d\d-\d\d$/.test(c.dates?.[k]) ? c.dates[k] : x])), ok: c.ok ? 1 : 0, prio: c.prio && typeof c.prio === 'object' ? Object.fromEntries(Object.entries(c.prio).filter(([k, l]) => /^\d{4}-\d\d$/.test(k) && Array.isArray(l)).map(([k, l]) => [k, l.filter(M)])) : d.prio };
   if (!c.prio && !Object.values(v.f).includes(auj())) v.auj = null; return v; };
@@ -332,18 +333,28 @@ const V = {
 
   /* Révision éclair : une chose à la fois, sans clavier, sans fin. On s'arrête quand on veut. */
   async eclair(mode) {
+    const prio = S.cfg.prio[Plan.mois(auj())] ?? [], garde = (S.ecl ?? prio).filter(M), choix = garde.length ? garde : SOMMAIRE.map(m => m.id);
+    if (!['toucher', 'ecouter'].includes(mode)) {
+      vue.innerHTML = `<div class="page etroit eclair"><h1>Révision éclair</h1><fieldset><legend>Que veux-tu réviser ?</legend><div class="puces matieres">${SOMMAIRE.map(m => `<label ${mat(m.id)}><input type="checkbox" name="ecl" id="ecl${m.id}" value="${m.id}" ${choix.includes(m.id) ? 'checked' : ''}><span><i class="puce"></i>${m.t}</span></label>`).join('')}</div></fieldset><button type="button" class="lien" id="tout"></button>
+        <div class="bas"><p class="info" id="dit" aria-live="polite"></p><button type="button" class="btn plein" data-go="toucher">Commencer</button>${window.speechSynthesis ? `<button type="button" class="btn" data-go="ecouter">${HP}Écouter, sans les mains</button>` : ''}</div></div>`;
+      const c = $$('[name=ecl]'), pris = () => c.filter(x => x.checked).map(x => x.value), maj2 = () => { const n = pris().length; $$('[data-go]').forEach(b => b.disabled = !n); $('#dit').textContent = n ? 'Ton choix est gardé pour la prochaine fois.' : 'Choisis au moins une matière.'; $('#tout').textContent = n === c.length ? 'Tout décocher' : 'Tout cocher'; };
+      c.forEach(x => x.onchange = maj2); $('#tout').onclick = () => { const v = pris().length < c.length; c.forEach(x => x.checked = v); maj2(); };
+      $$('[data-go]').forEach(b => b.onclick = () => { S.ecl = pris(); sauve(); location.hash = 'eclair-' + b.dataset.go; }); maj2();
+      return;
+    }
     const oreille = mode === 'ecouter' && !!window.speechSynthesis, moi = tour, ici = () => moi === tour;
-    vue.innerHTML = `<div class="page etroit eclair"><div class="modes"><h1>Éclair</h1><nav aria-label="Mode"><a href="#eclair" ${oreille ? '' : 'aria-current="page"'}>Toucher</a>${window.speechSynthesis ? `<a href="#eclair-ecouter" ${oreille ? 'aria-current="page"' : ''}>Écouter</a>` : ''}</nav></div><div id="zone"><p>Chargement…</p></div></div>`;
+    vue.innerHTML = `<div class="page etroit eclair"><div class="modes"><h1 class="cache">Révision éclair</h1><a class="retourne" href="#eclair">Changer de matières</a><nav aria-label="Mode"><a href="#eclair-toucher" ${oreille ? '' : 'aria-current="page"'}>Toucher</a>${window.speechSynthesis ? `<a href="#eclair-ecouter" ${oreille ? 'aria-current="page"' : ''}>Écouter</a>` : ''}</nav></div><div id="zone"><p>Chargement…</p></div></div>`;
     const nu = h => h.replace(/<[^>]+>/g, ''), court = c => nu(c.k[0]).length <= 120 && nu(c.k[1]).length <= 240;
     const rapide = q => q.o && !q.multi && !q.doc && !q.img && !q.audio && q.o.length <= 4 && nu(q.q).length <= 170 && q.o.every(o => nu(o[0]).length <= 80);
     /* Mini-résumés : les points à retenir d'un chapitre, trois au plus par fiche. La voix française ne lit pas ceux d'anglais. */
-    const fiches = (m, d) => oreille && m === 'anglais' ? [] : d.ch.flatMap(c => { const p = []; for (const y of c.r) { const f = p.at(-1); if (f && f.length < 3 && nu(f.join('')).length + nu(y).length <= 250) f.push(y); else p.push([y]); } return p.map((r, i) => ({ id: `${m}-${c.id}-r${i}`, m, r, t: c.t, ch: c.id })); });
-    const dus = new Set(dues()), de = ids => ids.map(i => i.split('-')[0]), prio = S.cfg.prio[Plan.mois(auj())] ?? [];
-    let ms = SOMMAIRE.filter(m => appris(m) || prio.includes(m.id) || de([...dus, ...Object.keys(S.e)]).includes(m.id)); if (!ms.length) ms = SOMMAIRE;
+    const fiches = (m, d) => oreille && m === 'anglais' ? [] : d.ch.flatMap(c => { const p = []; for (const y of c.r) { const f = p.at(-1); if (f && f.length < 3 && nu(f.join('')).length + nu(y).length + c.t.length <= 260) f.push(y); else p.push([y]); } return p.map((r, i) => ({ id: `${m}-${c.id}-r${i}`, m, r, t: c.t, ch: c.id })); });
+    const dus = new Set(dues()), ms = choix.map(M);
     const l = (await Promise.all(ms.map(async m => { const d = await charge(m.id); return [...cartesDe(m.id, [...d.ch, ...d.p]).filter(court), ...fiches(m.id, d), ...(oreille ? [] : questions(m.id, d).filter(rapide))]; }))).flat(); if (!ici()) return;
     /* Alterne les matières, et les cartes, les questions et les résumés */
     const tresse = l => { const g = {}; mix(l).forEach(x => (g[x.m + (x.k ? 'k' : x.r ? 'r' : 'q')] ??= []).push(x)); const p = mix(Object.values(g)), r = []; while (p.some(x => x.length)) p.forEach(x => x.length && r.push(x.pop())); return r; };
-    const rang = x => dus.has(x.id) || (!x.k && S.e[x.id]) ? 0 : S.c[`${x.m}-${x.id.split('-')[1]}`] ? 1 : 2, file = () => [0, 1, 2].flatMap(n => tresse(l.filter(x => rang(x) === n)));
+    const rang = x => dus.has(x.id) || (!x.k && S.e[x.id]) ? 0 : S.c[`${x.m}-${x.id.split('-')[1]}`] ? 1 : 2, tour2 = p => { const r = []; while (p.some(x => x.length)) p.forEach(x => x.length && r.push(x.shift())); return r; };
+    /* D'abord ce qui est à revoir, puis une matière après l'autre, chapitres appris en tête */
+    const file = () => [...tresse(l.filter(x => !rang(x))), ...tour2(mix(ms).map(m => [1, 2].flatMap(n => tresse(l.filter(x => x.m === m.id && rang(x) === n)))))];
     let f = file(), n = 0, bons = 0; const z = $('#zone'), suivant = () => { if (!f.length) { dus.clear(); f = file(); } return f.shift(); };
     /* Après un résumé, une question du même chapitre pour vérifier */
     const enchainer = x => { const p = `${x.m}-${x.ch}-`, i = [y => y.q, y => y.k].map(t => f.findIndex(y => t(y) && y.id.startsWith(p))).find(i => i >= 0); if (i > 0) f.unshift(...f.splice(i, 1)); };
