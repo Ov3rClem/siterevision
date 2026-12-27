@@ -1,5 +1,5 @@
 /* Rassemble le contenu des six sites dans le dossier donnees/ (un fichier par matière).
-   À relancer seulement si le contenu d'un des six sites change :  node outils/construire.mjs
+   À relancer seulement si le contenu d'un des six sites change :  node outils/construire.mjs "dossier des six sites"
    Les six sites d'origine sont lus, jamais modifiés. */
 import { readFileSync, writeFileSync, mkdirSync, cpSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import vm from 'node:vm';
 
-const ICI = join(dirname(fileURLToPath(import.meta.url)), '..'), R = join(ICI, '..');
+const ICI = join(dirname(fileURLToPath(import.meta.url)), '..'), R = process.argv[2] ?? join(ICI, '..');
 const lire = (...p) => readFileSync(join(R, ...p), 'utf8');
 const charge = (fichiers, noms) => { const c = { console }; c.window = c; vm.createContext(c); return vm.runInContext(fichiers.join('\n;\n') + `\n;({${noms.join(',')}})`, c); };
 const esbuild = createRequire(join(R, 'Site CEJM', 'package.json'))('esbuild');

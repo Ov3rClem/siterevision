@@ -336,15 +336,20 @@ const V = {
     vue.innerHTML = `<div class="page etroit eclair"><div class="modes"><h1>Éclair</h1><nav aria-label="Mode"><a href="#eclair" ${oreille ? '' : 'aria-current="page"'}>Toucher</a>${window.speechSynthesis ? `<a href="#eclair-ecouter" ${oreille ? 'aria-current="page"' : ''}>Écouter</a>` : ''}</nav></div><div id="zone"><p>Chargement…</p></div></div>`;
     const nu = h => h.replace(/<[^>]+>/g, ''), court = c => nu(c.k[0]).length <= 120 && nu(c.k[1]).length <= 240;
     const rapide = q => q.o && !q.multi && !q.doc && !q.img && !q.audio && q.o.length <= 4 && nu(q.q).length <= 170 && q.o.every(o => nu(o[0]).length <= 80);
+    /* Mini-résumés : les points à retenir d'un chapitre, trois au plus par fiche. La voix française ne lit pas ceux d'anglais. */
+    const fiches = (m, d) => oreille && m === 'anglais' ? [] : d.ch.flatMap(c => { const p = []; for (const y of c.r) { const f = p.at(-1); if (f && f.length < 3 && nu(f.join('')).length + nu(y).length <= 250) f.push(y); else p.push([y]); } return p.map((r, i) => ({ id: `${m}-${c.id}-r${i}`, m, r, t: c.t, ch: c.id })); });
     const dus = new Set(dues()), de = ids => ids.map(i => i.split('-')[0]), prio = S.cfg.prio[Plan.mois(auj())] ?? [];
     let ms = SOMMAIRE.filter(m => appris(m) || prio.includes(m.id) || de([...dus, ...Object.keys(S.e)]).includes(m.id)); if (!ms.length) ms = SOMMAIRE;
-    const l = (await Promise.all(ms.map(async m => { const d = await charge(m.id); return [...cartesDe(m.id, [...d.ch, ...d.p]).filter(court), ...(oreille ? [] : questions(m.id, d).filter(rapide))]; }))).flat(); if (!ici()) return;
-    /* Alterne les matières, et les cartes avec les questions */
-    const tresse = l => { const g = {}; mix(l).forEach(x => (g[x.m + (x.k ? 'k' : 'q')] ??= []).push(x)); const p = mix(Object.values(g)), r = []; while (p.some(x => x.length)) p.forEach(x => x.length && r.push(x.pop())); return r; };
+    const l = (await Promise.all(ms.map(async m => { const d = await charge(m.id); return [...cartesDe(m.id, [...d.ch, ...d.p]).filter(court), ...fiches(m.id, d), ...(oreille ? [] : questions(m.id, d).filter(rapide))]; }))).flat(); if (!ici()) return;
+    /* Alterne les matières, et les cartes, les questions et les résumés */
+    const tresse = l => { const g = {}; mix(l).forEach(x => (g[x.m + (x.k ? 'k' : x.r ? 'r' : 'q')] ??= []).push(x)); const p = mix(Object.values(g)), r = []; while (p.some(x => x.length)) p.forEach(x => x.length && r.push(x.pop())); return r; };
     const rang = x => dus.has(x.id) || (!x.k && S.e[x.id]) ? 0 : S.c[`${x.m}-${x.id.split('-')[1]}`] ? 1 : 2, file = () => [0, 1, 2].flatMap(n => tresse(l.filter(x => rang(x) === n)));
     let f = file(), n = 0, bons = 0; const z = $('#zone'), suivant = () => { if (!f.length) { dus.clear(); f = file(); } return f.shift(); };
+    /* Après un résumé, une question du même chapitre pour vérifier */
+    const enchainer = x => { const p = `${x.m}-${x.ch}-`, i = [y => y.q, y => y.k].map(t => f.findIndex(y => t(y) && y.id.startsWith(p))).find(i => i >= 0); if (i > 0) f.unshift(...f.splice(i, 1)); };
+    const resume = x => `<div class="fiche" tabindex="-1"><small>En bref</small><h2>${x.t}</h2><ul>${x.r.map(y => `<li>${y}</li>`).join('')}</ul></div>`;
     if (oreille) {
-      z.innerHTML = '<div id="son"><p class="gros">Mets tes écouteurs : une question, quelques secondes pour répondre dans ta tête, puis la réponse.</p></div><div class="bas"><button type="button" class="btn plein" id="joue">Lancer</button><p class="info">Garde l\'écran allumé : le son peut s\'arrêter quand le téléphone se verrouille.</p></div>';
+      z.innerHTML = '<div id="son"><p class="gros">Mets tes écouteurs : des petits résumés à écouter, et des questions avec quelques secondes pour répondre dans ta tête.</p></div><div class="bas"><button type="button" class="btn plein" id="joue">Lancer</button><p class="info">Garde l\'écran allumé : le son peut s\'arrêter quand le téléphone se verrouille.</p></div>';
       let on = false;
       const dire = (t, en) => new Promise(ok => { const u = new SpeechSynthesisUtterance(t), v = speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith(en ? 'en' : 'fr')); u.lang = en ? 'en-GB' : 'fr-FR'; if (v.length) u.voice = v.find(x => x.lang.replace('_', '-') === u.lang) ?? v[0]; u.rate = .95; u.onend = ok; u.onerror = ok; window.voixEnCours = u; speechSynthesis.speak(u); }), pause = t => new Promise(ok => setTimeout(ok, t));
       const stop = () => { on = false; tais(); reveil?.release?.(); reveil = null; };
@@ -352,7 +357,13 @@ const V = {
         tais(); const id = lecture, vif = () => on && ici() && id === lecture;
         try { reveil = await navigator.wakeLock?.request('screen'); } catch {}
         while (vif()) {
-          const x = suivant(); if (!x) return; const t = document.createElement('div'); t.innerHTML = x.k[0]; const en = $('[data-dire]', t)?.textContent, rep = document.createElement('div'); rep.innerHTML = x.k[1];
+          const x = suivant(); if (!x) return;
+          if (x.r) {
+            $('#son').innerHTML = `<div ${mat(x.m)}>${resume(x)}</div>`; enchainer(x);
+            for (const y of [x.t, ...x.r]) { await dire(texte(y).replace(/\s*→\s*/g, ', ').replace(/ = /g, ' : ')); if (!vif()) return; await pause(700); if (!vif()) return; }
+            if (!S.h[auj()]) actif(); await pause(800); continue;
+          }
+          const t = document.createElement('div'); t.innerHTML = x.k[0]; const en = $('[data-dire]', t)?.textContent, rep = document.createElement('div'); rep.innerHTML = x.k[1];
           $('#son').innerHTML = `<div class="carte" ${mat(x.m)}><small>${M(x.m).t}</small><span>${x.k[0]}</span></div>`;
           await dire(en ?? texte(x.k[0]), !!en); if (!vif()) return; await pause(3500); if (!vif()) return;
           $('#son').innerHTML = `<div class="carte dos" ${mat(x.m)}><small>${x.k[0]}</small><span>${x.k[1]}</span></div>`;
@@ -366,7 +377,10 @@ const V = {
     const pose = () => {
       const x = suivant(); if (!x) return; let fait = false;
       const tete = `<p class="fil"><span><i class="puce"></i>${M(x.m).t}</span><span>${n ? `${bons} sur ${n}` : 'Arrête-toi quand tu veux'}</span></p>`, compte = ok => { n++; if (ok) bons++; };
-      if (x.k) {
+      if (x.r) {
+        z.innerHTML = `<div ${mat(x.m)}>${tete}${resume(x)}<div class="bas"><button type="button" class="btn plein">Compris, suivant</button><p class="info"><a href="#c-${x.m}-${x.ch}">Lire le cours complet</a></p></div></div>`; enchainer(x);
+        const go = () => { if (!S.h[auj()]) actif(); pose(); }; touche = null; $('.bas button', z).onclick = go; if (n || z.dataset.vu) $('.fiche', z).focus({ preventScroll: true });
+      } else if (x.k) {
         z.innerHTML = `<div ${mat(x.m)}>${tete}<button type="button" class="carte"><span>${x.k[0]}</span><small>Touche pour voir la réponse</small></button><div class="bas"></div></div>`;
         const b = $('.carte', z), note = ok => { noter(x.id, ok); compte(ok); pose(); };
         b.onclick = () => { if (fait) return; fait = true; b.classList.add('dos'); b.innerHTML = `<small>${x.k[0]}</small><span>${x.k[1]}</span>`; $('.bas', z).innerHTML = '<div class="deux"><button type="button" class="btn">À revoir</button><button type="button" class="btn plein">Je savais</button></div>'; const [u, v] = $$('.bas button', z); u.onclick = () => note(false); v.onclick = () => note(true); v.focus({ preventScroll: true }); };
@@ -378,7 +392,7 @@ const V = {
           $('.retour', z).innerHTML = `<div class="verdict ${ok ? 'ok' : 'ko'}"><b>${ok ? 'Exact.' : 'Pas tout à fait.'}</b>${x.e ? ` ${x.e}` : ''}</div><button type="button" class="btn plein">Suivant</button>`; const s = $('.retour button', z); s.onclick = pose; s.focus({ preventScroll: true }); s.scrollIntoView({ block: 'nearest' }); };
         b.forEach((y, k) => y.onclick = () => clic(k)); touche = e => { if (/^[1-4]$/.test(e.key)) clic(+e.key - 1); }; if (n) $('.question', z).focus({ preventScroll: true });
       }
-      if (scrollY) scrollTo({ top: 0, behavior: 'instant' });
+      z.dataset.vu = 1; if (scrollY) scrollTo({ top: 0, behavior: 'instant' });
     };
     pose();
   },
