@@ -43,6 +43,7 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
 .chapo{font-size:19px;margin:12px 0 24px;max-width:44em}
 details{border-top:1px solid var(--trait)}details>summary{cursor:pointer;font-weight:600;padding:14px 32px 14px 0;list-style:none;position:relative}summary::-webkit-details-marker{display:none}
 details>summary::after{content:"";position:absolute;right:8px;top:22px;width:9px;height:9px;border:solid var(--doux);border-width:0 2px 2px 0;rotate:45deg}details[open]>summary::after{rotate:225deg;top:26px}details>div{padding-bottom:16px}
+.but{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 20px;border:2px solid var(--trait);border-radius:14px;padding:12px 20px;margin:0 0 14px}.but span{flex:1 1 260px}#but{margin-bottom:14px}#apercu{margin:18px 0}
 .reglages{background:var(--plan);border:0;border-radius:14px;padding:0 20px;margin-bottom:30px}
 fieldset{border:0;padding:0;margin:0 0 22px}legend{font-weight:600;padding:0;margin-bottom:8px}
 .puces{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:0}.puces input{position:absolute;opacity:0}.puces span,.choixm a{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:8px 16px;border:2px solid var(--trait);border-radius:12px;background:var(--fond);cursor:pointer}.puces input:checked+span{background:var(--bleu);border-color:var(--bleu);color:#fff}.puces input:focus-visible+span{outline:3px solid var(--lien);outline-offset:2px}

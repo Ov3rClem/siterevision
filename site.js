@@ -21,7 +21,8 @@ const CLE = 'revisions-ndrc';
 const auj = () => Plan.num();
 const vide = () => ({ v: 1, t: 0, c: {}, s: {}, k: {}, e: {}, x: {}, w: {}, p: {}, off: {}, f: {}, h: {}, auj: null, ecl: null, cfg: Plan.reglages() });
 const adopte = o => { const v = vide(); if (o && typeof o === 'object') for (const k in v) if (o[k] != null && typeof o[k] === typeof (v[k] ?? {})) v[k] = o[k];
-  const c = v.cfg, d = Plan.reglages(); v.cfg = { min: Math.min(240, Math.max(15, +c.min || d.min)), jours: Array.isArray(c.jours) ? c.jours.map(Number) : d.jours, dates: Object.fromEntries(Object.entries(d.dates).map(([k, x]) => [k, /^\d{4}-\d\d-\d\d$/.test(c.dates?.[k]) ? c.dates[k] : x])), ok: c.ok ? 1 : 0, prio: c.prio && typeof c.prio === 'object' ? Object.fromEntries(Object.entries(c.prio).filter(([k, l]) => /^\d{4}-\d\d$/.test(k) && Array.isArray(l)).map(([k, l]) => [k, l.filter(M)])) : d.prio };
+  const c = v.cfg, d = Plan.reglages(); v.cfg = { min: Math.min(240, Math.max(15, +c.min || d.min)), jours: Array.isArray(c.jours) ? c.jours.map(Number) : d.jours, dates: Object.fromEntries(Object.entries(d.dates).map(([k, x]) => [k, /^\d{4}-\d\d-\d\d$/.test(c.dates?.[k]) ? c.dates[k] : x])), ok: c.ok ? 1 : 0, prio: c.prio && typeof c.prio === 'object' ? Object.fromEntries(Object.entries(c.prio).filter(([k, l]) => /^\d{4}-\d\d$/.test(k) && Array.isArray(l)).map(([k, l]) => [k, l.filter(M)])) : d.prio,
+    buts: Object.fromEntries(Object.entries(c.buts ?? {}).filter(([k, x]) => M(k) && /^\d{4}-\d\d-\d\d$/.test(x))) };
   if (!c.prio && !Object.values(v.f).includes(auj())) v.auj = null; return v; };
 let S = vide();
 try { S = adopte(JSON.parse(localStorage.getItem(CLE))); } catch {}
@@ -235,12 +236,19 @@ const VERBE = { apprendre: 'Apprendre', revoir: 'Revoir', examen: 'S\'entraîner
 const lien = x => x.k === 'examen' ? `#p-${x.m}-${x.x}` : x.k === 'melange' ? `#q-${x.m}` : `#c-${x.m}-${x.x}${x.k === 'revoir' ? '-qcm' : ''}`;
 const faite = x => S.f[x.id] === auj();
 const plan = (d = auj()) => Plan.calculer(SOMMAIRE, S, d);
+/* La suite du planning, en supposant que la séance du jour sera faite. Ce qui n'est pas coché ce soir reviendra demain. */
+const suite = (E = S) => { const d = auj(), c = { ...E.c }, p = { ...E.p }; for (const x of seance()) if (!faite(x)) { const id = `${x.m}-${x.x}`; if (x.k === 'apprendre') c[id] ??= { d, n: 0, l: d }; if (x.k === 'revoir' && c[id]) c[id] = { ...c[id], n: c[id].n + 1, l: d }; if (x.k === 'examen') p[id] = d; } return Plan.calculer(SOMMAIRE, { ...E, c, p }, d + 1); };
+/* Objectifs en cours, groupés par date : [[jour, [matières]]] */
+const objectifs = () => { const g = {}; for (const m of SOMMAIRE) { const b = S.cfg.buts[m.id]; if (b && Plan.deIso(b) >= auj() && Plan.deIso(S.cfg.dates[m.id]) > auj() && appris(m) < m.ch.length) (g[Plan.deIso(b)] ??= []).push(m); } return Object.entries(g).map(([n, l]) => [+n, l]).sort((a, b) => a[0] - b[0]); };
+const liste = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' et ' + l.at(-1);
+/* Durée moyenne des séances d'ici à un jour donné, arrondie à 5 minutes */
+const moyenne = (r, fin) => { const l = r.jours.filter(x => x.j <= fin); return l.length ? Math.max(5, Math.round(l.reduce((a, x) => a + x.t, 0) / l.length / 5) * 5) : 0; };
 function seance() {
   if (S.auj?.d !== auj() || !Array.isArray(S.auj.l)) { const p = plan().jours[0]; S.auj = { d: auj(), l: p?.j === auj() ? p.l : [] }; for (const k in S.f) if (S.f[k] < auj()) delete S.f[k]; local(); }
   return S.auj.l;
 }
 /* Après un changement de réglages : on garde ce qui est coché, on recalcule le reste */
-const refaire = () => { const f = (S.auj?.l ?? []).filter(faite), p = plan().jours[0], pris = f.reduce((a, x) => a + x.min, 0); let t = pris; S.auj = { d: auj(), l: [...f, ...(p?.j === auj() ? p.l.filter(x => !f.some(y => y.id === x.id) && (!t || t + x.min <= S.cfg.min + 5) && (t += x.min)) : [])] }; sauve(); };
+const refaire = () => { const f = (S.auj?.l ?? []).filter(faite), p = plan().jours[0], pris = f.reduce((a, x) => a + x.min, 0), lim = Math.max(S.cfg.min, p?.j === auj() ? p.t : 0); let t = pris; S.auj = { d: auj(), l: [...f, ...(p?.j === auj() ? p.l.filter(x => !f.some(y => y.id === x.id) && (!t || t + x.min <= lim + 5) && (t += x.min)) : [])] }; sauve(); };
 function valider(x, oui = true) {
   const id = `${x.m}-${x.x}`;
   if (oui) { S.f[x.id] = auj(); if (x.k === 'apprendre' && !S.c[id]) S.c[id] = { d: auj(), n: 0, l: auj() }; if (x.k === 'revoir' && S.c[id] && S.c[id].l !== auj()) Object.assign(S.c[id], { n: S.c[id].n + 1, l: auj() }); if (x.k === 'examen') S.p[id] = auj(); }
@@ -255,7 +263,7 @@ const supposee = m => !Plan.CONNUES.includes(m.id) && S.cfg.dates[m.id] === Plan
 
 const V = {
   aujourdhui() {
-    const l = seance(), f = l.filter(faite).length, k = dues().length, e = Object.keys(S.e).length, neuf = !Object.keys(S.c).length && !Object.keys(S.h).length, pr = l.find(x => !faite(x)), p = plan(auj() + 1).jours.find(x => x.l.length), lun = auj() - Plan.sem(auj());
+    const l = seance(), f = l.filter(faite).length, k = dues().length, e = Object.keys(S.e).length, neuf = !Object.keys(S.c).length && !Object.keys(S.h).length, pr = l.find(x => !faite(x)), p = suite().jours.find(x => x.l.length), lun = auj() - Plan.sem(auj());
     const ex = epreuves()[0], reste = l.filter(x => !faite(x)).reduce((a, x) => a + x.min, 0);
     vue.innerHTML = `<section class="encre"><div class="page duo"><div><h1>${maj(jourLong(auj()))}</h1><p class="gros">${l.length ? f === l.length ? 'Séance terminée. Tu peux souffler.' : `${f ? 'Il te reste' : 'Ta séance :'} ${pl(l.length - f, 'étape')}, ${duree(reste)}.` : 'Pas de séance prévue aujourd\'hui.'}</p>
       <div class="rang">${pr ? `<a class="btn jaune" href="${lien(pr)}">${f ? 'Continuer' : 'Commencer'}</a>` : `<a class="btn jaune" href="#entrainement">M'entraîner quand même</a>`}
@@ -271,15 +279,23 @@ const V = {
   },
 
   planning(dep) {
-    const d = auj(), l = seance(), r = plan(d + 1), lun = d - Plan.sem(d), par = Object.fromEntries(r.jours.map(j => [j.j, j])), fin = Math.max(d, ...SOMMAIRE.map(m => Plan.deIso(S.cfg.dates[m.id])));
+    const d = auj(), l = seance(), r = suite(), lun = d - Plan.sem(d), par = Object.fromEntries(r.jours.map(j => [j.j, j])), fin = Math.max(d, ...SOMMAIRE.map(m => Plan.deIso(S.cfg.dates[m.id])));
     if (l.length) par[d] = { j: d, l, t: l.reduce((a, x) => a + x.min, 0) };
     const nb = Math.max(1, Math.ceil((fin - lun + 1) / 7)), vide0 = !r.jours.some(j => j.j < lun + 7 && j.l.length) && !l.length, s = Math.min(nb - 1, Math.max(0, +(dep || dep === 0 ? dep : vide0) || 0)), deb = lun + s * 7, ep = Object.fromEntries(epreuves()), c = r.reste || (r.finCours && r.finCours > r.premier - 14) ? Plan.conseil(SOMMAIRE, S, d + 1) : 0;
     const pr = S.cfg.prio, lm = []; for (let j = d; j <= fin; j++) if (lm.at(-1) !== Plan.mois(j)) lm.push(Plan.mois(j));
     if (!lm.includes(moisP)) moisP = lm.includes(Plan.mois(d + 7)) ? Plan.mois(d + 7) : lm[0];
     const nomMois = x => date(Plan.deIso(x + '-01'), { month: 'long' }), titrePrio = `Matières prioritaires en ${nomMois(moisP)} : ${pr[moisP]?.length ? pr[moisP].map(x => M(x).t).join(', ') : 'aucune'}`;
     const etat = r.premier == null ? 'Toutes les épreuves sont passées.' : r.reste ? `Attention : à ce rythme, ${pl(r.reste, 'chapitre')} ne ${r.reste > 1 ? 'seront' : 'sera'} pas vu${r.reste > 1 ? 's' : ''} avant les épreuves.` : r.finCours ? `Tu auras vu tous les chapitres le <b>${date(r.finCours, { day: 'numeric', month: 'long' })}</b>, ${pl(r.premier - r.finCours, 'jour')} avant ta première épreuve.` : 'Tous les chapitres sont vus. Place aux révisions.';
+    const ob = objectifs(), dans = n => { const x = new Date(); x.setMonth(x.getMonth() + n); return Plan.num(x); }, delais = [['2 semaines', d + 14], ['3 semaines', d + 21], ['1 mois', dans(1)], ['6 semaines', d + 42], ['2 mois', dans(2)], ['3 mois', dans(3)]].filter(x => x[1] < fin);
+    const defM = ob.length ? ob[0][1].map(m => m.id) : pr[Plan.mois(d)]?.length ? pr[Plan.mois(d)] : SOMMAIRE.map(m => m.id), defD = ob.length ? ob[0][0] : Math.min(dans(1), fin - 1);
     vue.innerHTML = `<div class="page"><h1>Ton planning</h1><p class="chapo">${etat}${c && c > S.cfg.min ? ` <button type="button" class="lien" id="mieux">Passer à ${duree(c)} par jour</button>` : c === null ? ' Ajoute un jour de révision par semaine dans les réglages.' : ''}</p>
-      <details class="reglages" ${S.cfg.ok ? '' : 'open'}><summary>Mes réglages : ${duree(S.cfg.min)} par jour, ${pl(S.cfg.jours.length, 'jour')} par semaine</summary><div>
+      ${ob.map(([n, l]) => `<p class="but"><span><b>Objectif : ${liste(l.map(m => m.t))} à finir pour le ${date(n, { day: 'numeric', month: 'long' })}.</b> ${l.every(m => !r.vu[m.id] || r.vu[m.id] <= n) && r.jours.some(x => x.j <= n) ? `Compte environ ${duree(moyenne(r, n))} par jour d'ici là.` : 'La date est trop proche : choisis-en une autre.'}</span><button type="button" class="lien" data-retirer="${l.map(m => m.id)}">Retirer</button></p>`).join('')}
+      <details class="reglages" id="but" ${butO ? 'open' : ''}><summary>${ob.length ? 'Changer mon objectif' : 'En combien de temps veux-tu tout réviser ?'}</summary><div><p class="info">Choisis les matières et la date de fin. Le site allonge ou raccourcit tes séances pour que tous leurs chapitres soient vus à temps. Si tu prends de l'avance ou du retard, il recalcule.</p>
+        <fieldset><legend>Matières à finir</legend><div class="puces">${SOMMAIRE.map(m => `<label ${mat(m.id)}><input type="checkbox" name="butm" value="${m.id}" ${defM.includes(m.id) ? 'checked' : ''}><span><i class="puce"></i>${m.t}</span></label>`).join('')}</div></fieldset>
+        <fieldset><legend>Fini dans</legend><div class="puces">${delais.map(([t, n]) => `<label><input type="radio" name="butd" value="${Plan.iso(n)}" ${n === defD ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>
+        <div class="dates"><label><span>Ou à une date précise</span><input type="date" id="butdate" value="${Plan.iso(defD)}" min="${Plan.iso(d + 1)}" max="${Plan.iso(fin - 1)}"></label></div>
+        <p id="apercu" aria-live="polite"></p><button type="button" class="btn plein" id="butok">Appliquer au planning</button></div></details>
+      <details class="reglages" ${S.cfg.ok ? '' : 'open'}><summary>Mes réglages : ${duree(S.cfg.min)} par jour${ob.length ? ' hors objectif' : ''}, ${pl(S.cfg.jours.length, 'jour')} par semaine</summary><div>
         <fieldset><legend>Durée d'une séance</legend><div class="puces">${[30, 45, 60, 75, 90, 120].concat([30, 45, 60, 75, 90, 120].includes(S.cfg.min) ? [] : [S.cfg.min]).map(m => `<label><input type="radio" name="min" id="min${m}" value="${m}" ${m === S.cfg.min ? 'checked' : ''}><span>${duree(m)}</span></label>`).join('')}</div></fieldset>
         <fieldset><legend>Jours de révision</legend><div class="puces">${['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'].map((x, i) => `<label><input type="checkbox" name="jour" id="jour${i}" value="${i}" ${S.cfg.jours.includes(i) ? 'checked' : ''}><span>${x}</span></label>`).join('')}</div></fieldset>
         <fieldset><legend>Dates des épreuves</legend><p class="info">Seules les dates de culture générale et de CEJM ont été trouvées en ligne. Les autres sont des hypothèses : remplace-les dès que tu as ta convocation.</p><div class="dates">${SOMMAIRE.map(m => `<label ${mat(m.id)}><span><i class="puce"></i>${m.t}, ${m.ep}${supposee(m) ? ' <em>à confirmer</em>' : ''}</span><input type="date" id="date-${m.id}" data-date="${m.id}" value="${S.cfg.dates[m.id]}"></label>`).join('')}</div></fieldset>
@@ -294,6 +310,21 @@ const V = {
       <p class="info"><a href="#sauvegarde" id="etat">${phrase()}</a></p></div>`;
     cocher(vue);
     const aller = n => { V.planning(n); $('.nav').scrollIntoView({ block: 'nearest' }); };
+    /* Objectif : on montre ce que ça donne avant de l'appliquer */
+    const essai = () => {
+      const n = $('#butdate').value, ids = $$('[name=butm]:checked').map(x => x.value), J = n ? Plan.deIso(n) : 0, z = $('#apercu'), b = $('#butok'); b.disabled = true;
+      if (!ids.length) { z.textContent = 'Choisis au moins une matière.'; return; } if (!(J > d)) { z.textContent = 'Choisis une date à partir de demain.'; return; }
+      const buts = { ...S.cfg.buts }; ids.forEach(x => buts[x] = n); const e = suite({ ...S, cfg: { ...S.cfg, buts } }), k = ids.reduce((a, x) => a + M(x).ch.length - appris(M(x)), 0), moy = moyenne(e, J), max = Math.max(0, ...e.jours.filter(x => x.j <= J).map(x => x.t));
+      if (!k) { z.textContent = 'Tous ces chapitres sont déjà appris.'; return; } if (!moy) { z.textContent = 'Aucun de tes jours de révision ne tombe avant cette date.'; return; }
+      b.disabled = false; z.innerHTML = `${pl(k, 'chapitre')} à voir d'ici le ${date(J, { day: 'numeric', month: 'long' })} : <b>environ ${duree(moy)} par jour</b>, ${pl(S.cfg.jours.length, 'jour')} par semaine.${max > 180 ? ' C\'est beaucoup : prends une date plus lointaine ou ajoute des jours dans tes réglages.' : ''}${e.reste ? ` Attention : ${pl(e.reste, 'chapitre')} des autres matières ne tiendrai${e.reste > 1 ? 'en' : ''}t plus avant les épreuves.` : ''}`;
+      return buts;
+    };
+    const poser = b => { S.cfg.buts = b; butO = false; if (l.length && l.every(faite)) sauve(); else refaire(); V.planning(); scrollTo(0, 0); };
+    $('#but').ontoggle = e => { if (e.target.isConnected) butO = e.target.open; };
+    $$('[name=butm]').forEach(x => x.onchange = essai); $$('[name=butd]').forEach(x => x.onchange = () => { $('#butdate').value = x.value; essai(); });
+    $('#butdate').onchange = () => { $$('[name=butd]').forEach(x => x.checked = x.value === $('#butdate').value); essai(); };
+    $('#butok').onclick = () => { const b = essai(); if (b) poser(b); };
+    $$('[data-retirer]').forEach(x => x.onclick = () => { const b = { ...S.cfg.buts }; x.dataset.retirer.split(',').forEach(k => delete b[k]); poser(b); }); essai();
     $('#prio').ontoggle = e => { if (e.target.isConnected) prioO = e.target.open; };
     const redessine = id => { const y = scrollY; V.planning(s); scrollTo(0, y); $('#' + id)?.focus({ preventScroll: true }); };
     $$('[name=mois]').forEach(x => x.onchange = () => { moisP = x.value; prioO = true; redessine(x.id); });
@@ -301,7 +332,7 @@ const V = {
     $('#av').onclick = () => aller(s - 1); $('#ap').onclick = () => aller(s + 1);
     if ($('#mieux')) $('#mieux').onclick = () => { S.cfg.min = c; refaire(); V.planning(s); };
     $$('[data-off]').forEach(b => b.onclick = () => { const n = b.dataset.off; if (S.off[n]) delete S.off[n]; else S.off[n] = 1; if (+n === d) refaire(); else sauve(); const y = scrollY; V.planning(s); scrollTo(0, y); });
-    $('#ok').onclick = () => { const j = $$('[name=jour]:checked').map(x => +x.value); S.cfg = { min: +($('[name=min]:checked')?.value ?? S.cfg.min), jours: j.length ? j : S.cfg.jours, dates: Object.fromEntries($$('[data-date]').map(x => [x.dataset.date, x.value || Plan.DATES[x.dataset.date]])), ok: 1, prio: S.cfg.prio }; refaire(); V.planning(); scrollTo(0, 0); };
+    $('#ok').onclick = () => { const j = $$('[name=jour]:checked').map(x => +x.value); S.cfg = { min: +($('[name=min]:checked')?.value ?? S.cfg.min), jours: j.length ? j : S.cfg.jours, dates: Object.fromEntries($$('[data-date]').map(x => [x.dataset.date, x.value || Plan.DATES[x.dataset.date]])), ok: 1, prio: S.cfg.prio, buts: S.cfg.buts }; refaire(); V.planning(); scrollTo(0, 0); };
   },
 
   sauvegarde(recu = '') {
@@ -512,7 +543,7 @@ const V = {
     let t = 0; q.oninput = () => { clearTimeout(t); t = setTimeout(go, 150); }; if (cherche) go();
   }
 };
-let moisP = '', prioO = false, reveil = null, tic = 0, cherche = '', tour = 0;
+let moisP = '', prioO = false, butO = false, reveil = null, tic = 0, cherche = '', tour = 0, fini = 0;
 
 /* ---------- Navigation ---------- */
 async function route(haut = true) {
@@ -522,7 +553,8 @@ async function route(haut = true) {
   $$('.haut a').forEach(x => x.hash === '#' + menu && !x.classList.contains('logo') ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'));
   if (haut) scrollTo(0, 0);
   try { await V[nom](a, b, c); } catch (e) { console.error(e); if (n === tour) vue.innerHTML = '<div class="page"><h1>Cette page n\'a pas pu s\'ouvrir</h1><p>Vérifie ta connexion, puis recharge la page.</p><a class="btn plein" href="#aujourdhui">Retour à ma séance</a></div>'; }
-  if (n !== tour) return route(haut);
+  /* Une page plus récente a été demandée : on ne la redessine que si celle-ci vient de l'écraser. */
+  if (n !== tour) return fini === tour ? route(haut) : undefined; fini = n;
   document.title = (nom === 'aujourdhui' ? '' : texte($('h1', vue)?.innerHTML ?? '') + ', ') + 'Révisions BTS NDRC';
   if (haut && nom !== 'recherche') vue.focus({ preventScroll: true });
 }
