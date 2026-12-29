@@ -258,6 +258,17 @@ function valider(x, oui = true) {
 const ligne = (x, coche) => `<li ${mat(x.m)} class="${coche && faite(x) ? 'fini' : ''}">${coche ? `<label class="rond"><input type="checkbox" data-t="${x.id}" ${faite(x) ? 'checked' : ''}><span class="cache">Marquer comme fait : ${x.t}</span></label>` : '<i class="puce"></i>'}<a href="${lien(x)}"><small>${VERBE[x.k]}, ${M(x.m).t}</small><b>${x.t}</b></a><span class="min">${duree(x.min)}</span></li>`;
 const cocher = z => $$('[data-t]', z).forEach(b => b.onchange = () => { valider(S.auj.l.find(x => x.id === b.dataset.t), b.checked); const y = scrollY; route(false); scrollTo(0, y); $(`[data-t="${b.dataset.t}"]`)?.focus({ preventScroll: true }); });
 
+/* Ce qui a été fait un jour passé, retrouvé grâce aux dates enregistrées */
+const faitLe = n => SOMMAIRE.flatMap(m => [
+  ...m.ch.flatMap(c => { const s = S.c[`${m.id}-${c.id}`], x = { m: m.id, x: c.id, t: c.t }; return !s ? [] : s.d === n ? [{ ...x, k: 'apprendre', min: c.min }] : s.n && s.l === n ? [{ ...x, k: 'revoir', min: Plan.REVOIR }] : []; }),
+  ...m.p.filter(p => S.p[`${m.id}-${p.id}`] === n).map(p => ({ m: m.id, x: p.id, t: p.t, k: 'examen', min: p.fin || 0 }))]);
+/* Récapitulatif d'un autre jour de la semaine : fait s'il est passé, prévu s'il est à venir */
+function recap(n) {
+  const passe = n < auj(), l = passe ? faitLe(n) : suite().jours.find(x => x.j === n)?.l ?? [], ep = passe ? [] : epreuves().find(x => x[0] === n)?.[1] ?? [], t = l.reduce((a, x) => a + x.min, 0);
+  const rien = passe ? S.h[n] ? 'Tu as révisé ce jour-là (cartes, QCM ou exercices), sans finir de nouveau chapitre.' : 'Pas de révision ce jour-là.' : S.off[n] ? 'Jour libre.' : 'Rien de prévu ce jour-là.';
+  return `<h2>${maj(jourLong(n))}</h2><p class="info">${l.length ? `${passe ? 'Ce que tu as fait' : 'Ce qui est prévu'} : ${pl(l.length, 'étape')}${t ? ', ' + duree(t) : ''}.` : ep.length ? 'Jour d\'épreuve.' : rien}</p>${ep.map(m => `<p class="epreuve" ${mat(m.id)}>Épreuve ${m.ep} : ${m.t}${supposee(m) ? ' (à confirmer)' : ''}</p>`).join('')}${l.length ? `<ol class="taches">${l.map(x => ligne(x)).join('')}</ol>` : ''}<button type="button" class="lien" id="retourjour">Revenir à aujourd'hui</button>`;
+}
+
 function epreuves() { const j = auj(), d = {}; SOMMAIRE.forEach(m => { const n = Plan.deIso(S.cfg.dates[m.id]); if (n >= j) (d[n] ??= []).push(m); }); return Object.entries(d).map(([n, l]) => [+n, l]).sort((a, b) => a[0] - b[0]); }
 const supposee = m => !Plan.CONNUES.includes(m.id) && S.cfg.dates[m.id] === Plan.DATES[m.id];
 
@@ -268,7 +279,7 @@ const V = {
     vue.innerHTML = `<section class="encre"><div class="page duo"><div><h1>${maj(jourLong(auj()))}</h1><p class="gros">${l.length ? f === l.length ? 'Séance terminée. Tu peux souffler.' : `${f ? 'Il te reste' : 'Ta séance :'} ${pl(l.length - f, 'étape')}, ${duree(reste)}.` : 'Pas de séance prévue aujourd\'hui.'}</p>
       <div class="rang">${pr ? `<a class="btn jaune" href="${lien(pr)}">${f ? 'Continuer' : 'Commencer'}</a>` : `<a class="btn jaune" href="#entrainement">M'entraîner quand même</a>`}
       <a class="btn clair" href="#eclair">${ECLAIR}Révision éclair</a></div>
-      <div class="semaine" aria-label="Ta semaine">${[0, 1, 2, 3, 4, 5, 6].map(i => { const n = lun + i, t = S.h[n], prevu = S.cfg.jours.includes(i) && !S.off[n]; return `<span class="${n === auj() ? 'ici ' : ''}${t ? 'oui' : prevu ? '' : 'libre'}"><small>${'LMMJVSD'[i]}</small><b>${t ? '✓' : date(n, { day: 'numeric' })}</b></span>`; }).join('')}</div>
+      <div class="semaine" aria-label="Ta semaine">${[0, 1, 2, 3, 4, 5, 6].map(i => { const n = lun + i, t = S.h[n], prevu = S.cfg.jours.includes(i) && !S.off[n]; return `<button type="button" data-jour="${n}" aria-pressed="${n === auj()}" aria-label="${maj(jourLong(n))}${t ? ', travaillé' : ''}" class="${n === auj() ? 'ici ' : ''}${t ? 'oui' : prevu ? '' : 'libre'}"><small>${'LMMJVSD'[i]}</small><b>${t ? '✓' : date(n, { day: 'numeric' })}</b></button>`; }).join('')}</div>
       ${ex ? `<p class="compte"><b>${pl(ex[0] - auj(), 'jour')}</b> avant ${ex[1].length === 1 ? 'l\'épreuve de ' + ex[1][0].t : 'les premières épreuves'}</p>` : ''}</div>
       <div class="feuille"><h2 class="cache">Ta séance</h2>${l.length ? `<ol class="taches">${l.map(x => ligne(x, 1)).join('')}</ol>` : p ? `<p><b>Prochaine séance, ${jourLong(p.j)}</b></p><ol class="taches">${p.l.map(x => ligne(x)).join('')}</ol>` : '<p>Rien de prévu pour la suite.</p>'}</div></div></section>
       <div class="page">${neuf ? '<p class="bienvenue"><b>Première visite ?</b> Le planning est déjà prêt. <a href="#planning">Règle tes jours et tes dates d\'épreuve</a> pour qu\'il te corresponde.</p>' : ''}
@@ -276,6 +287,14 @@ const V = {
       <p class="info"><a href="#sauvegarde" id="etat">${phrase()}</a></p>
       ${p && l.length ? `<h2>Ensuite, ${jourLong(p.j)}</h2><ul class="taches">${p.l.map(x => ligne(x)).join('')}</ul>` : ''}</div>`;
     cocher(vue);
+    /* Toucher un jour de la semaine affiche son récapitulatif à la place de la séance */
+    const z = $('.feuille'), seanceDuJour = z.innerHTML, jours = $$('[data-jour]');
+    const voir = n => {
+      jours.forEach(b => b.setAttribute('aria-pressed', +b.dataset.jour === n));
+      if (n === auj()) { z.innerHTML = seanceDuJour; cocher(z); } else { z.innerHTML = recap(n); $('#retourjour').onclick = () => { voir(auj()); jours.find(b => +b.dataset.jour === auj())?.focus({ preventScroll: true }); }; }
+      z.scrollIntoView({ block: 'nearest' });
+    };
+    jours.forEach(b => b.onclick = () => voir(+b.dataset.jour));
   },
 
   planning(dep) {

@@ -93,5 +93,5 @@ window.Plan = (() => {
     for (let m = 30; m <= 240; m += 15) { const r = calculer(somm, etat, debut, m); if (!r.reste && (!r.finCours || r.finCours <= r.premier - 14)) return m; }
     return null;
   }
-  return { num, deIso, iso, sem, mois, DATES, CONNUES, reglages, calculer, conseil };
+  return { num, deIso, iso, sem, mois, REVOIR, DATES, CONNUES, reglages, calculer, conseil };
 })();
